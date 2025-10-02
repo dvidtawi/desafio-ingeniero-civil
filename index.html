@@ -1,0 +1,404 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <title>Sistema 3x3 - Métodos y Planos 3D (con paso a paso)</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/mathjs/11.8.0/math.js"></script>
+  <script src="https://cdn.plot.ly/plotly-2.32.0.min.js"></script>
+  <style>
+    body {
+      font-family: "Segoe UI", Roboto, Arial, sans-serif;
+      background: linear-gradient(135deg,#e6f7ff,#f7fcff);
+      margin: 0;
+      color: #123;
+    }
+    header {
+      background: linear-gradient(90deg,#0077b6,#0096c7);
+      color: white;
+      padding: 22px;
+      text-align: center;
+      font-size: 22px;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.12);
+    }
+    main {
+      max-width: 1150px;
+      margin: 20px auto;
+      padding: 0 18px 60px 18px;
+    }
+    .card {
+      background: white;
+      border-radius: 12px;
+      box-shadow: 0 6px 18px rgba(0,0,0,0.08);
+      padding: 18px;
+      margin-bottom: 18px;
+    }
+    h2 { color: #0077b6; margin: 0 0 10px 0; }
+    .inputs { display:flex; gap: 18px; flex-wrap:wrap; align-items:center; }
+    .matrix-row input { width: 88px; padding:6px; border-radius:8px; border:1px solid #cbd5e1; text-align:center; }
+    .buttons { text-align:center; margin-top:12px; }
+    button {
+      background:#0096c7; color:white; border:none; padding:10px 14px; border-radius:10px; margin:6px;
+      cursor:pointer; font-weight:600; transition: transform .12s, background .12s;
+    }
+    button:hover{ transform: translateY(-3px); background:#0077b6; }
+    #resultado {
+      font-family: "Courier New", monospace;
+      white-space: pre-wrap;
+      background: linear-gradient(180deg,#fbfdff,#f6fbff);
+      border-left:4px solid #0077b6;
+      padding:12px;
+      border-radius:8px;
+      margin-top:12px;
+    }
+    #grafico3d { width:100%; height:600px; border-radius:10px; overflow:hidden; }
+    .label-small { font-size:13px; color:#555; margin-right:6px; }
+    .muted { color:#555; font-size:13px; }
+    @media (max-width:760px){
+      .inputs{ flex-direction:column; align-items:flex-start; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    Sistema 3x3 — Métodos Numéricos y visualización 3D de planos (con paso a paso)
+  </header>
+
+  <main>
+    <section class="card">
+      <h2>Datos (editables)</h2>
+      <p class="muted">Un ingeniero civil requiere <b>4800</b> m³ de arena, <b>5810</b> m³ de grano fino y <b>5690</b> m³ de grano grueso.</p>
+
+      <div class="inputs">
+        <div>
+          <div class="muted">Matriz A (coeficientes)</div>
+          <div class="matrix-row">
+            <input id="a11" value="0.52"> <input id="a12" value="0.30"> <input id="a13" value="0.18">
+            <span class="label-small"> | b1 = <input id="b1" value="4800" style="width:110px"></span>
+          </div>
+          <div class="matrix-row" style="margin-top:8px;">
+            <input id="a21" value="0.20"> <input id="a22" value="0.50"> <input id="a23" value="0.30">
+            <span class="label-small"> | b2 = <input id="b2" value="5810" style="width:110px"></span>
+          </div>
+          <div class="matrix-row" style="margin-top:8px;">
+            <input id="a31" value="0.25"> <input id="a32" value="0.20"> <input id="a33" value="0.55">
+            <span class="label-small"> | b3 = <input id="b3" value="5690" style="width:110px"></span>
+          </div>
+        </div>
+
+        <div style="flex:1; min-width:260px;">
+          <div class="muted">Acciones</div>
+          <div class="buttons">
+            <button onclick="resolver('inversa')">Inversa (A⁻¹ · B)</button>
+            <button onclick="resolver('jacobi')">Jacobi (iter.)</button>
+            <button onclick="resolver('seidel')">Gauss-Seidel (iter.)</button>
+            <button onclick="resolver('lu')">LU (LUP con pivoteo) ⇢ procedimiento</button>
+          </div>
+          <div style="margin-top:6px; font-size:13px; color:#444">
+            <b>Nota:</b> Todas las soluciones muestran el procedimiento paso a paso en el recuadro <i>Resultado</i> y actualizan el gráfico 3D.
+          </div>
+        </div>
+      </div>
+
+      <div id="resultado" class="card" style="margin-top:12px;">
+        Aquí aparecerá el procedimiento y la solución.
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Gráfico 3D — Planos del sistema y punto de intersección</h2>
+      <div id="grafico3d"></div>
+    </section>
+  </main>
+
+  <script>
+  // ---------- Helpers ----------
+  function getDatos() {
+    const A = [
+      [parseFloat(document.getElementById('a11').value), parseFloat(document.getElementById('a12').value), parseFloat(document.getElementById('a13').value)],
+      [parseFloat(document.getElementById('a21').value), parseFloat(document.getElementById('a22').value), parseFloat(document.getElementById('a23').value)],
+      [parseFloat(document.getElementById('a31').value), parseFloat(document.getElementById('a32').value), parseFloat(document.getElementById('a33').value)]
+    ];
+    const B = [
+      parseFloat(document.getElementById('b1').value),
+      parseFloat(document.getElementById('b2').value),
+      parseFloat(document.getElementById('b3').value)
+    ];
+    return {A,B};
+  }
+
+  function formatVec(v, d=6) {
+    return '[' + v.map(x => Number(x).toFixed(d)).join(', ') + ']';
+  }
+  function formatMat(M, d=6) {
+    return M.map(r => '[' + r.map(x => Number(x).toFixed(d)).join(', ') + ']').join('\n');
+  }
+
+  // ---------- LUP decomposition (Doolittle) with partial pivoting ----------
+  function lupDecomposition(Aorig) {
+    // returns {LU, P} where LU contains L (strict lower) and U (upper including diag), P is permutation array
+    const n = Aorig.length;
+    const LU = [];
+    for (let i=0;i<n;i++) LU.push(Aorig[i].slice()); // deep copy
+    const P = Array.from({length:n}, (_,i)=>i);
+
+    for (let k=0;k<n;k++){
+      // pivot
+      let p = k;
+      let max = Math.abs(LU[k][k]);
+      for (let i=k+1;i<n;i++){
+        const av = Math.abs(LU[i][k]);
+        if (av > max) { max = av; p = i; }
+      }
+      if (Math.abs(max) < 1e-14) throw new Error('Matriz singular o casi singular (pivote ≈ 0).');
+      // swap rows k and p in LU and P
+      if (p !== k) {
+        const tmp = LU[k]; LU[k] = LU[p]; LU[p] = tmp;
+        const tp = P[k]; P[k] = P[p]; P[p] = tp;
+      }
+      // elimination
+      for (let i=k+1;i<n;i++){
+        LU[i][k] = LU[i][k] / LU[k][k];
+        for (let j=k+1;j<n;j++){
+          LU[i][j] = LU[i][j] - LU[i][k] * LU[k][j];
+        }
+      }
+    }
+    return {LU, P};
+  }
+
+  function extractL(UU) {
+    const n = UU.length;
+    const L = Array.from({length:n}, ()=>Array(n).fill(0));
+    for (let i=0;i<n;i++){
+      L[i][i] = 1;
+      for (let j=0;j<i;j++) L[i][j] = UU[i][j];
+    }
+    return L;
+  }
+  function extractU(UU) {
+    const n = UU.length;
+    const U = Array.from({length:n}, ()=>Array(n).fill(0));
+    for (let i=0;i<n;i++){
+      for (let j=i;j<n;j++) U[i][j] = UU[i][j];
+    }
+    return U;
+  }
+
+  function lupSolve(LU, P, B) {
+    const n = LU.length;
+    // Permute B: Pb[i] = B[P[i]]
+    const Pb = Array(n);
+    for (let i=0;i<n;i++) Pb[i] = B[P[i]];
+    // Forward: Ly = Pb
+    const y = Array(n).fill(0);
+    for (let i=0;i<n;i++){
+      let s = 0;
+      for (let j=0;j<i;j++) s += LU[i][j] * y[j]; // LU lower part has L entries
+      y[i] = Pb[i] - s;
+    }
+    // Backward: Ux = y
+    const x = Array(n).fill(0);
+    for (let i=n-1;i>=0;i--){
+      let s = 0;
+      for (let j=i+1;j<n;j++) s += LU[i][j] * x[j];
+      x[i] = (y[i] - s) / LU[i][i];
+    }
+    return {x, y, Pb};
+  }
+
+  // ---------- Métodos iterativos con registro ----------
+  function jacobi(A, B, maxIter=100, tol=1e-8) {
+    const n = 3;
+    let X = [0,0,0];
+    const log = [];
+    for (let k=0;k<maxIter;k++){
+      const Xnew = Array(n);
+      for (let i=0;i<n;i++){
+        let s=0;
+        for (let j=0;j<n;j++) if (j!==i) s += A[i][j] * X[j];
+        Xnew[i] = (B[i] - s)/A[i][i];
+      }
+      log.push(`Iter ${k+1}: ${formatVec(Xnew,6)}`);
+      if (math.norm(math.subtract(Xnew, X)) < tol) {
+        X = Xnew; break;
+      }
+      X = Xnew;
+    }
+    return {X, log};
+  }
+
+  function gaussSeidel(A, B, maxIter=100, tol=1e-8) {
+    const n = 3;
+    let X = [0,0,0];
+    const log = [];
+    for (let k=0;k<maxIter;k++){
+      let Xold = X.slice();
+      for (let i=0;i<n;i++){
+        let s=0;
+        for (let j=0;j<n;j++) if (j!==i) s += A[i][j] * X[j];
+        X[i] = (B[i] - s)/A[i][i];
+      }
+      log.push(`Iter ${k+1}: ${formatVec(X,6)}`);
+      if (math.norm(math.subtract(X, Xold)) < tol) break;
+    }
+    return {X, log};
+  }
+
+  // ---------- Visualización 3D ----------
+  function graficarPlanos(A, B, X) {
+    // choose ranges centered on solution to better visualize intersection
+    // fallback: if X contains NaN, use wide default
+    let cx = Number.isFinite(X[0]) ? X[0] : 0;
+    let cy = Number.isFinite(X[1]) ? X[1] : 0;
+    const span = Math.max(5000, Math.abs(cx)*1.5, Math.abs(cy)*1.5);
+    const step = Math.ceil(span/12);
+    const xmin = Math.round(cx - span);
+    const xmax = Math.round(cx + span);
+    const ymin = Math.round(cy - span);
+    const ymax = Math.round(cy + span);
+
+    const x = math.range(xmin, xmax, Math.max(1, Math.round((xmax-xmin)/20))).toArray();
+    const y = math.range(ymin, ymax, Math.max(1, Math.round((ymax-ymin)/20))).toArray();
+
+    function generarPlano(a,b,c,d, color) {
+      const z = [];
+      for (let i=0;i<x.length;i++){
+        const fila = [];
+        for (let j=0;j<y.length;j++){
+          if (Math.abs(c) > 1e-14) fila.push((d - a*x[i] - b*y[j]) / c);
+          else fila.push(null);
+        }
+        z.push(fila);
+      }
+      return {
+        type: 'surface',
+        x: x,
+        y: y,
+        z: z,
+        opacity: 0.6,
+        showscale: false,
+        contours: { z: { show:false } },
+        colorscale: [[0, color],[1, color]]
+      };
+    }
+
+    const planos = [
+      generarPlano(A[0][0],A[0][1],A[0][2],B[0],'rgba(255,0,0,0.6)'),
+      generarPlano(A[1][0],A[1][1],A[1][2],B[1],'rgba(0,200,0,0.6)'),
+      generarPlano(A[2][0],A[2][1],A[2][2],B[2],'rgba(0,80,255,0.6)')
+    ];
+
+    const punto = {
+      type: 'scatter3d',
+      mode: 'markers+text',
+      x: [X[0]],
+      y: [X[1]],
+      z: [X[2]],
+      marker: { size:8, color:'black' },
+      text: ['Solución'],
+      textposition: 'top center'
+    };
+
+    const layout = {
+      title: 'Planos del sistema y punto de intersección',
+      scene: {
+        xaxis: { title: 'x1 (Cantera 1)' },
+        yaxis: { title: 'x2 (Cantera 2)' },
+        zaxis: { title: 'x3 (Cantera 3)' }
+      },
+      margin: {l:0,r:0,b:0,t:40}
+    };
+
+    Plotly.newPlot('grafico3d', [...planos, punto], layout, {responsive:true});
+  }
+
+  // ---------- Métodos y paso a paso ----------
+  function resolver(metodo) {
+    const {A,B} = getDatos();
+    const resultado = document.getElementById('resultado');
+    try {
+      if (metodo === 'inversa') {
+        // Inversa + procedimiento
+        const invA = math.inv(A);
+        const X = math.multiply(invA, B);
+        let proc = '';
+        proc += 'Método: Inversa (X = A⁻¹ · B)\n\n';
+        proc += 'A⁻¹ =\n' + formatMat(invA,6) + '\n\n';
+        proc += 'Multiplicación A⁻¹ · B:\n';
+        for (let i=0;i<3;i++){
+          let row = invA[i];
+          let terms = row.map((rj,j)=>`${Number(rj).toFixed(6)}·(${B[j].toFixed(2)})`);
+          let sum = 0;
+          for (let j=0;j<3;j++) sum += row[j]*B[j];
+          proc += `x${i+1} = ${terms.join(' + ')} = ${sum.toFixed(6)}\n`;
+        }
+        proc += `\nResultado: ${formatVec(X,6)}\n`;
+        resultado.textContent = proc;
+        graficarPlanos(A,B,X);
+      } else if (metodo === 'jacobi') {
+        // Jacobi with logs
+        const res = jacobi(A,B,200,1e-8);
+        const X = res.X;
+        let proc = 'Método: Jacobi (actualización en paralelo)\n\n';
+        proc += 'Fórmula: x_i^(k+1) = (1/a_ii) [ b_i - sum_{j!=i} a_ij x_j^(k) ]\n\n';
+        proc += 'Iteraciones (muestra hasta convergencia):\n';
+        proc += res.log.join('\n') + '\n\n';
+        proc += `Resultado aproximado: ${formatVec(X,6)}\n`;
+        resultado.textContent = proc;
+        graficarPlanos(A,B,X);
+      } else if (metodo === 'seidel') {
+        const res = gaussSeidel(A,B,200,1e-8);
+        const X = res.X;
+        let proc = 'Método: Gauss-Seidel (actualización inmediata)\n\n';
+        proc += 'Fórmula: x_i^(k+1) = (1/a_ii) [ b_i - sum_{j<i} a_ij x_j^(k+1) - sum_{j>i} a_ij x_j^(k) ]\n\n';
+        proc += 'Iteraciones (muestra hasta convergencia):\n';
+        proc += res.log.join('\n') + '\n\n';
+        proc += `Resultado aproximado: ${formatVec(X,6)}\n`;
+        resultado.textContent = proc;
+        graficarPlanos(A,B,X);
+      } else if (metodo === 'lu') {
+        // LUP decomposition + forward/back substitution with steps
+        const {LU, P} = lupDecomposition(A);
+        const L = extractL(LU);
+        const U = extractU(LU);
+        const sol = lupSolve(LU, P, B);
+        const X = sol.x;
+        const y = sol.y;
+        const Pb = sol.Pb;
+
+        let proc = 'Método: LU (LUP con pivoteo parcial)\n\n';
+        proc += 'Permutación P (vector de filas intercambiadas):\n' + '[' + P.join(', ') + ']\n\n';
+        proc += 'Matriz L (unit lower):\n' + formatMat(L,6) + '\n\n';
+        proc += 'Matriz U (upper):\n' + formatMat(U,6) + '\n\n';
+        proc += 'Aplicando permutación a B: Pb = [';
+        proc += Pb.map(v=>v.toFixed(2)).join(', ') + ']\n\n';
+        proc += 'Sustitución hacia adelante (Ly = Pb):\n';
+        for (let i=0;i<3;i++){
+          // compute s = sum_{j<i} L[i][j]*y[j]; but y computed already
+          let s = 0;
+          for (let j=0;j<i;j++) s += L[i][j]*y[j];
+          proc += `y${i+1} = Pb[${i}] - sum = ${Pb[i].toFixed(6)} - ${s.toFixed(6)} = ${y[i].toFixed(6)}\n`;
+        }
+        proc += '\nSustitución hacia atrás (Ux = y):\n';
+        for (let i=2;i>=0;i--){
+          let s = 0;
+          for (let j=i+1;j<3;j++) s += U[i][j]*X[j];
+          proc += `x${i+1} = ( y${i+1} - ${s.toFixed(6)} ) / ${U[i][i].toFixed(6)} = ${X[i].toFixed(6)}\n`;
+        }
+        proc += '\nResultado final X = ' + formatVec(X,6) + '\n';
+        resultado.textContent = proc;
+        graficarPlanos(A,B,X);
+      } else {
+        resultado.textContent = 'Método no reconocido.';
+      }
+    } catch (err) {
+      resultado.textContent = 'ERROR: ' + err.message;
+    }
+  }
+
+  // Inicial: dibujar con la solución por inversa para mostrar inmediatamente algo
+  try { resolver('inversa'); } catch(e) { document.getElementById('resultado').textContent = 'Error inicial: ' + e.message; }
+  </script>
+
+</body>
+</html>
